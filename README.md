@@ -113,3 +113,39 @@ Please include the Android version, device model, controller model, connection t
 ## Credits
 
 This project is a fork of [misakidebugged/Virtual-Xbox-Controller-Android](https://github.com/misakidebugged/Virtual-Xbox-Controller-Android). See the source repository and in-project license files for the original project's licensing and attribution.
+
+## Architecture and integration policy (current development)
+
+The upstream VXCA implementation remains the source of truth for the application architecture. Keep its existing physical-input discovery, evdev readers, USB/Bluetooth handling, mapping, calibration, hotplug handling, Desktop mode, UI, backup/import/export, and service behavior. Before adding anything, inspect the upstream and fork implementations and improve an existing subsystem when possible. Do not create duplicate services, mapping engines, settings screens, profile systems, or backup functionality.
+
+### Virtual-device backends: do not confuse uinput and UHID
+
+- The upstream VXCA's existing `uinput` implementation is a Linux input-core virtual device. Preserve it as the established upstream behavior unless a specific tested limitation requires an alternative.
+- `UHID` is a separate HID-device mechanism. It is being evaluated in this fork as an additional virtual-device backend because HID identity/report behavior may be relevant to controller recognition. UHID must not be described as already working or as guaranteed to make CODM recognize the controller.
+- NeuroPad is a technical reference for HID report descriptors, UHID lifecycle/events, report formatting and output/rumble handling. Reuse only the exact components that are needed and validate them against the selected Xbox Series X|S and DualSense profiles. Do not import NeuroPad's application or physical-input engine.
+- NexPad is a reference for selected low-level techniques such as device discovery, hotplug and input normalization only where VXCA does not already provide an equivalent. Do not transplant its engine or duplicate VXCA functionality.
+- GamepadFusion may inform axis-identification and multi-device handling improvements, but its Xbox 360 virtual identity is not one of this project's target profiles. Do not introduce Xbox 360 support.
+- GPad2Xbox is a separate research reference. Claims about CODM compatibility must be established from source analysis and real-device tests, not project descriptions or assumed identifiers.
+
+### Target profiles and modes
+
+The only virtual gamepad profiles are **Xbox Series X|S** and **PS5 DualSense**. Do not add Xbox 360, Xbox One, DualShock 4, or Switch profiles. **Desktop** is an existing Controller Mode, not a virtual gamepad profile. Root and Shizuku are selectable privilege/injection backends, not controller profiles and not automatic modes. Keep these choices separate in the existing UI.
+
+### Security and reliability requirements
+
+- Root IPC must authenticate/validate its caller and expose only narrowly scoped operations. Never provide an unrestricted shell-command interface over a local socket.
+- Native reader startup must return and propagate actual errors; a daemon must not report success merely because a request was received.
+- Check `/dev/uinput` and `/dev/uhid` independently and report the exact failing interface and operation. Root availability alone does not prove either device can be opened or used.
+- Do not report a virtual controller as ready until creation succeeds and Android input-device registration is independently observed. Device names alone are not reliable identity checks.
+- HID report descriptor lengths, report IDs, payload lengths, output reports and feature-report handling must agree exactly. Validate Xbox and DualSense separately with byte-level tests.
+- Preserve existing USB/Bluetooth transports and mapping behavior. Identify physical devices using stable per-device attributes (including sysfs/phys where available), not VID/PID alone; handle composite USB interfaces without merging unrelated controllers.
+- Preserve correct event recovery, including `SYN_DROPPED`, and validate axis ranges, inversion, trigger semantics and D-pad mapping.
+- Do not claim Root, Shizuku, UHID, rumble, or CODM compatibility based only on a successful APK build.
+
+### Branch and validation status
+
+Root/Shizuku and UHID work is experimental and must be reviewed in its feature branches/PRs before merging. Open Draft PRs are not part of `main` until merged. A successful GitHub Actions build demonstrates compilation only; it does not demonstrate that Android registers the virtual device or that CODM accepts it.
+
+Required validation is staged: (1) compile and static/unit tests; (2) create/destroy the virtual device through the selected backend; (3) confirm Android InputReader registration and inspect reported sources, axes and identity; (4) verify every button, stick, trigger and D-pad direction; (5) verify output/rumble where implemented; (6) test with real USB and Bluetooth controllers; (7) test actual recognition and gameplay in CODM. Record device model, Android version, kernel/root environment, backend, physical controller and logs for each hardware test.
+
+The development rule is simple: **VXCA first; borrow only missing, proven pieces from other projects; never duplicate existing functionality.**
